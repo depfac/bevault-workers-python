@@ -9,6 +9,109 @@ import snowflake.connector  # pyright: ignore[reportMissingImports]
 
 _DEFAULT_PORT = 443
 
+
+def _parse_snowflake_url(url: str) -> dict:
+    """Parse a ``snowflake://`` URL into kwargs for ``snowflake.connector.connect``."""
+    parsed = urlparse(url)
+    if parsed.scheme.casefold() != "snowflake":
+        raise ValueError(
+            "snowflake store connectionString must use the snowflake:// scheme "
+            "(e.g. snowflake://user:pass@account_identifier/DATABASE?warehouse=WH)."
+        )
+
+    kwargs = {}
+    if parsed.username:
+        kwargs["user"] = unquote(parsed.username)
+    if parsed.password is not None:
+        kwargs["password"] = unquote(parsed.password)
+
+    account = parsed.hostname
+    if account:
+        kwargs["account"] = account
+
+    path = parsed.path.strip("/")
+    if path:
+        kwargs["database"] = path.split("/")[0]
+
+    qs = parse_qs(parsed.query, keep_blank_values=True)
+
+    def first(key: str):
+        vals = qs.get(key)
+        return vals[0] if vals else None
+
+    for key in ("warehouse", "schema", "role"):
+        val = first(key)
+        if val is not None and str(val).strip() != "":
+            kwargs[key] = val
+
+    host = first("host")
+    if host is not None and str(host).strip() != "":
+        kwargs["host"] = str(host).strip()
+
+    acc_q = first("account")
+    if acc_q is not None and str(acc_q).strip() != "":
+        kwargs["account"] = str(acc_q).strip()
+
+    port = first("port")
+    if port is not None and str(port).strip() != "":
+        kwargs["port"] = int(port)
+
+    return kwargs
+
+
+def _build_discrete_kwargs(config: dict) -> dict:
+    """Build connect kwargs from discrete host/port/account/database fields."""
+    host = get_first(config, "host")
+    account = get_first(config, "account", "accountIdentifier")
+    port = get_first(config, "port")
+    user = get_first(config, "username", "user", "userid")
+    password = get_first(config, "password")
+    database = get_first(config, "database", "dbname")
+    warehouse = get_first(config, "warehouse")
+
+    has_host = host is not None and str(host).strip() != ""
+    has_account = account is not None and str(account).strip() != ""
+
+    missing = []
+    if not has_host and not has_account:
+        missing.append("host or account")
+    if user is None or (isinstance(user, str) and not str(user).strip()):
+        missing.append("username")
+    if password is None:
+        missing.append("password")
+    if database is None or (isinstance(database, str) and not str(database).strip()):
+        missing.append("database")
+    if missing:
+        raise ValueError(
+            "snowflake store requires "
+            + ", ".join(missing)
+            + " when no connectionString is set"
+        )
+
+    kwargs = {
+        "user": str(user).strip(),
+        "password": password,
+        "database": str(database).strip(),
+    }
+    if has_host:
+        kwargs["host"] = str(host).strip()
+        kwargs["port"] = int(port) if port is not None else _DEFAULT_PORT
+    if has_account:
+        kwargs["account"] = str(account).strip()
+    if warehouse is not None and str(warehouse).strip() != "":
+        kwargs["warehouse"] = str(warehouse).strip()
+    return kwargs
+
+
+def _connection_is_closed(connection) -> bool:
+    if connection is None:
+        return True
+    is_closed = getattr(connection, "is_closed", None)
+    if callable(is_closed):
+        return is_closed()
+    return bool(getattr(connection, "closed", False))
+
+
 class Store(DbStore):
     """
     Snowflake store using ``snowflake.connector``.
@@ -65,105 +168,6 @@ class Store(DbStore):
 
     Parameterized SQL uses ``%s`` placeholders (Snowflake connector), like PostgreSQL.
     """
-    def _parse_snowflake_url(url: str) -> dict:
-        """Parse a ``snowflake://`` URL into kwargs for ``snowflake.connector.connect``."""
-        parsed = urlparse(url)
-        if parsed.scheme.casefold() != "snowflake":
-            raise ValueError(
-                "snowflake store connectionString must use the snowflake:// scheme "
-                "(e.g. snowflake://user:pass@account_identifier/DATABASE?warehouse=WH)."
-            )
-
-        kwargs = {}
-        if parsed.username:
-            kwargs["user"] = unquote(parsed.username)
-        if parsed.password is not None:
-            kwargs["password"] = unquote(parsed.password)
-
-        account = parsed.hostname
-        if account:
-            kwargs["account"] = account
-
-        path = parsed.path.strip("/")
-        if path:
-            kwargs["database"] = path.split("/")[0]
-
-        qs = parse_qs(parsed.query, keep_blank_values=True)
-
-        def first(key: str):
-            vals = qs.get(key)
-            return vals[0] if vals else None
-
-        for key in ("warehouse", "schema", "role"):
-            val = first(key)
-            if val is not None and str(val).strip() != "":
-                kwargs[key] = val
-
-        host = first("host")
-        if host is not None and str(host).strip() != "":
-            kwargs["host"] = str(host).strip()
-
-        acc_q = first("account")
-        if acc_q is not None and str(acc_q).strip() != "":
-            kwargs["account"] = str(acc_q).strip()
-
-        port = first("port")
-        if port is not None and str(port).strip() != "":
-            kwargs["port"] = int(port)
-
-        return kwargs
-
-
-    def _build_discrete_kwargs(config: dict) -> dict:
-        """Build connect kwargs from discrete host/port/account/database fields."""
-        host = get_first(config, "host")
-        account = get_first(config, "account", "accountIdentifier")
-        port = get_first(config, "port")
-        user = get_first(config, "username", "user", "userid")
-        password = get_first(config, "password")
-        database = get_first(config, "database", "dbname")
-        warehouse = get_first(config, "warehouse")
-
-        has_host = host is not None and str(host).strip() != ""
-        has_account = account is not None and str(account).strip() != ""
-
-        missing = []
-        if not has_host and not has_account:
-            missing.append("host or account")
-        if user is None or (isinstance(user, str) and not str(user).strip()):
-            missing.append("username")
-        if password is None:
-            missing.append("password")
-        if database is None or (isinstance(database, str) and not str(database).strip()):
-            missing.append("database")
-        if missing:
-            raise ValueError(
-                "snowflake store requires "
-                + ", ".join(missing)
-                + " when no connectionString is set"
-            )
-
-        kwargs = {
-            "user": str(user).strip(),
-            "password": password,
-            "database": str(database).strip(),
-        }
-        if has_host:
-            kwargs["host"] = str(host).strip()
-            kwargs["port"] = int(port) if port is not None else _DEFAULT_PORT
-        if has_account:
-            kwargs["account"] = str(account).strip()
-        if warehouse is not None and str(warehouse).strip() != "":
-            kwargs["warehouse"] = str(warehouse).strip()
-        return kwargs
-
-    def _connection_is_closed(connection) -> bool:
-        if connection is None:
-            return True
-        is_closed = getattr(connection, "is_closed", None)
-        if callable(is_closed):
-            return is_closed()
-        return bool(getattr(connection, "closed", False))
 
     @classmethod
     def _normalize_config(cls, config):
