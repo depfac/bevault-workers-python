@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.2](https://github.com/depfac/bevault-workers-python/compare/v0.3.1...v0.3.2) (2026-12-22)
+
+
+### Documentation
+
+* document available stores ([2d95bc0](https://github.com/depfac/bevault-workers-python/commit/2d95bc049f22d9e8fc5f7e262e7e5a08bee3e3ce))
+
 ## [0.3.1](https://github.com/depfac/bevault-workers-python/compare/v0.3.0...v0.3.1) (2026-12-22)
 
 
