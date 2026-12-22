@@ -12,6 +12,7 @@ The library aims to simplify worker creation and runtime handling while letting 
 - [How to use this library](#how-to-use-this-library)
   - [Minimal setup (examples)](#minimal-setup-examples)
   - [Create custom workers](#create-custom-workers)
+  - [Available stores](#available-stores)
   - [Create your own store](#create-your-own-store)
   - [Override existing stores](#override-existing-stores)
   - [Configuration reference](#configuration-reference)
@@ -110,6 +111,48 @@ class DataProcessorWorker(BaseWorker):
         except Exception as e:
             return {"status": "error", "error_message": str(e)}
 ```
+
+### Available stores
+
+The library ships with the following built-in stores. Reference them in `config.json` using the `Type` value (or reuse definitions synced from States). Configuration keys are matched **case-insensitively**.
+
+| `Type` | Base class | Backend | Notes |
+|--------|------------|---------|-------|
+| `postgresql` | `DbStore` | `psycopg` | Parameterized SQL uses `%s` placeholders |
+| `sqlserver` | `DbStore` | `pyodbc` | Parameterized SQL uses `?` placeholders |
+| `snowflake` | `DbStore` | `snowflake-connector-python` | Parameterized SQL uses `%s` placeholders |
+| `s3` | `FileStore` | `boto3` | Amazon S3 and S3-compatible endpoints |
+| `sftp` | `FileStore` | `paramiko` | Password or SSH private key authentication |
+| `gitlab` | `FileStore` | `requests` | Read-only access to GitLab repository files |
+
+#### Database stores (`DbStore`)
+
+All database stores expose `connect()` and `execute(query, params=None)` (returning rows for `SELECT` queries, or affected row count otherwise) and reconnect automatically if closed.
+
+- **`postgresql`**:
+  - **Connection string**: `connectionString` (or `conninfo`) — passed directly to `psycopg.connect`; ignores discrete fields when set.
+  - **Discrete keys**: `host`, `port`, `user` (or `username`, `userid`), `password`, `dbname` (or `database`).
+- **`sqlserver`**:
+  - **Connection string**: `connectionString` (or `conninfo`) — passed directly to `pyodbc.connect`; ignores discrete fields when set.
+  - **Discrete keys**: `host` (or `server`, required), `port` (default: `1433`), `driver` (or `odbcDriver`, default: `ODBC Driver 18 for SQL Server`), `user` (or `username`, `userid`), `password`, `dbname` (or `database`), `encrypt` (bool or `yes`/`no`), `trustServerCertificate` (bool or `yes`/`no`).
+- **`snowflake`**:
+  - **Connection string**: `connectionString` (or `conninfo`) — must be a `snowflake://` URL (e.g. `snowflake://user:pass@account_id/MY_DB?warehouse=MY_WH`). Supported query parameters: `warehouse`, `schema`, `role`, `host`, `port`, `account`.
+  - **Discrete keys**: `username` (or `user`, `userid`, required), `password` (required), `database` (or `dbname`, required), at least one of `host` or `account` (or `accountIdentifier`), plus optional `port` (default: `443` when `host` is set) and `warehouse`.
+
+#### File stores (`FileStore`)
+
+File stores expose `connect()`, `createFileToken`, `listFiles`, `getFileName`, `openRead`, `openWrite`, `delete`, and `exists`.
+
+- **`s3`**:
+  - **Keys**: `bucketName`, `prefix` (optional, default: `""`), `accessKey`, `secretKey`, `serviceUrl` (optional custom endpoint), `regionEndPoint` (optional region name).
+  - **File tokens**: `s3://<bucket>/<filepath>` (configured `prefix` is applied internally).
+- **`sftp`**:
+  - **Keys**: `host` (or `hostName`), `port` (default: `22`), `username`, `password`, `keyFilename` (or `keyPath`, `privateKeyPath`), `keyPassword` (or `passphrase`), `prefix` (or `basePath`, default: `"/"`).
+  - **File tokens**: `sftp://<host>/<filepath>` (configured `prefix` is applied internally; parent directories are created automatically on `openWrite`).
+- **`gitlab`** *(read-only)*:
+  - **Keys**: `baseUri` (or `url`), `accessToken` (sent as `PRIVATE-TOKEN`), `projectId`.
+  - **File tokens**: `gitlab://<store_name>/<branch>/<path/to/file>`.
+  - **Supported operations**: `openRead`, `exists`, `getFileName` (`listFiles` returns `[]`; `createFileToken`, `openWrite`, and `delete` raise `NotImplementedError`).
 
 ### Create your own store
 
