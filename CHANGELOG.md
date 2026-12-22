@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.1](https://github.com/depfac/bevault-workers-python/compare/v0.3.0...v0.3.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **snowflake:** fix snowflake installation ([29901d1](https://github.com/depfac/bevault-workers-python/commit/29901d11ce84404b429eba2d27c531912a3661f6))
+
 ## [0.3.0](https://github.com/depfac/bevault-workers-python/compare/v0.2.1...v0.3.0) (2026-04-20)
 
 
